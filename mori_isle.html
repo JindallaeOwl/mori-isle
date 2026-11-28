@@ -239,6 +239,57 @@
       .save-thumb { width: 86px; height: 57px; }
       .save-card .pop-btn { width: 29px; height: 29px; }
     }
+    /* the cat's wardrobe: muted beige paper cards floating beside the cat, no board behind them (user
+       2026-11-29), soft warm shadows instead of black ones. Colours are repeated in WEAR_LOOK (the genie's
+       picture of it). No backdrop blur: it would redraw every frame over the moving scene */
+    #wear-panel {
+      top: 0; right: auto; left: 0;
+      display: flex; flex-direction: column; gap: 7px; padding: 9px;
+      background: none; box-shadow: none; backdrop-filter: none;
+      opacity: 1; transition: none;
+    }
+    #wear-panel:not(.open), #wear-panel.genie { visibility: hidden; }
+    #wear-genie { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 31; pointer-events: none; display: none; }
+    .wear-row { display: flex; flex-wrap: wrap; gap: 6px 5px; max-width: calc(5 * 46px + 4 * 5px); } /* five a row: a compact block beside the cat */
+    .wear-card {
+      position: relative;
+      width: 46px; height: 48px;
+      display: grid; place-items: center;
+      border: 0; padding: 0; cursor: pointer;
+      border-radius: 9px;
+      background: linear-gradient(170deg, #e6d2ab, #cfb185);
+      /* a plank's thickness under it (edge layers), then a soft warm shadow */
+      box-shadow: 0 1px 0 #b08a5c, 0 2px 0 #a07a4f, 0 3px 0 #8f6a42, 0 4px 0 #7f5d39, 0 8px 10px rgba(46, 34, 16, 0.32), inset 0 1px 0 rgba(255, 242, 214, 0.55);
+      transform: rotate(var(--tilt, 0deg));
+      transition: transform 0.22s var(--spring), box-shadow 0.2s ease;
+    }
+    .wear-card canvas { width: 40px; height: 40px; image-rendering: pixelated; transition: transform 0.25s var(--spring); }
+    .wear-card .card-glyph { width: 34px; height: 34px; opacity: 0.7; }
+    .wear-card:hover { transform: rotate(0deg) translateY(-3px); box-shadow: 0 1px 0 #b08a5c, 0 2px 0 #a07a4f, 0 3px 0 #8f6a42, 0 4px 0 #7f5d39, 0 11px 12px rgba(46, 34, 16, 0.28), inset 0 1px 0 rgba(255, 242, 214, 0.55); }
+    .wear-card:hover canvas { transform: scale(1.12); }
+    /* the one it wears: a little bigger and raised, honey paper, a soft warm gold glow round it (no ring:
+       a glow still reads when the cards are small on screen). `scale` / `translate` are their own properties,
+       so they stack with the tilt and the hover lift */
+    .wear-card { z-index: 1; scale: 1; translate: 0 0; transition: transform 0.22s var(--spring), box-shadow 0.2s ease, scale 0.22s var(--spring), translate 0.22s var(--spring); }
+    .wear-card.on {
+      scale: 1.08; translate: 0 -1px;
+      background: linear-gradient(170deg, #f7e4ae, #e2bf78);
+      box-shadow: 0 1px 0 #b08a5c, 0 2px 0 #a07a4f, 0 3px 0 #8f6a42, 0 4px 0 #7f5d39, 0 8px 10px rgba(46, 34, 16, 0.3),
+        0 0 10px 2px rgba(255, 198, 96, 0.55), inset 0 1px 0 rgba(255, 248, 224, 0.75);
+    }
+    /* a speech-bubble tail from the card nearest the cat, turned toward its head each frame (placeWearPanel) */
+    .wear-tail {
+      position: absolute; left: 0; top: 0; width: 13px; height: 12px; z-index: 0; pointer-events: none;
+      transform-origin: 0 50%;
+      background: linear-gradient(90deg, #d8bd8e, #cfb185);
+      clip-path: polygon(0 0, 100% 50%, 0 100%);
+    }
+    @media (max-width: 560px) {
+      .wear-row { max-width: calc(5 * 36px + 4 * 5px); }
+      .wear-card { width: 36px; height: 38px; }
+      .wear-card canvas { width: 32px; height: 32px; }
+      .wear-card .card-glyph { width: 26px; height: 26px; }
+    }
     @keyframes arm-wobble { 0%, 100% { transform: rotate(-7deg) scale(1.08); } 50% { transform: rotate(7deg) scale(1.08); } }
 
     .pop-btn {
@@ -547,6 +598,12 @@
     </div>
   </div>
 
+  <canvas id="wear-genie"></canvas>
+  <div id="wear-panel" class="panel ui-layer">
+    <div class="wear-row" data-slot="head"></div>
+    <div class="wear-row" data-slot="neck"></div>
+    <div class="wear-tail"></div>
+  </div>
   <div id="help-panel" class="panel ui-layer">
     <b>왼쪽 클릭</b><span>놓기</span>
     <b>오른쪽 클릭</b><span>지우기</span>
@@ -1769,6 +1826,32 @@
         osc.stop(now + 0.07);
       }
 
+      // a cat puts something on: a soft cloth whoosh as it falls, a pop as it lands (the bell rings);
+      // taking it off is a little puff
+      playWear(id, pan = 0) {
+        if (!this.ctx || !this.enabled) return;
+        const ctx = this.ctx, t = ctx.currentTime;
+        if (id === 'none') { this.noiseHit(t, { freq: 2200, q: 1.2, vol: 0.045, decay: 0.08, pan }); return; }
+        const src = ctx.createBufferSource(); src.buffer = this.white;
+        const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.1;
+        f.frequency.setValueAtTime(2600, t); f.frequency.exponentialRampToValueAtTime(900, t + WEAR_FALL);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.035, t + WEAR_FALL * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + WEAR_FALL);
+        src.connect(f); f.connect(g); this.out(g, pan);
+        src.start(t, Math.random() * 0.8); src.stop(t + WEAR_FALL + 0.02);
+        const tl = t + WEAR_FALL, osc = ctx.createOscillator(), og = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(560, tl); osc.frequency.exponentialRampToValueAtTime(360, tl + 0.08);
+        og.gain.setValueAtTime(0.0001, tl); og.gain.linearRampToValueAtTime(0.09, tl + 0.01); og.gain.exponentialRampToValueAtTime(0.0001, tl + 0.12);
+        osc.connect(og); this.out(og, pan); osc.start(tl); osc.stop(tl + 0.13);
+        if (id === 'bell') for (const [fr, v] of [[2350, 0.035], [3530, 0.018]]) {
+          const b = ctx.createOscillator(), bg = ctx.createGain();
+          b.type = 'sine'; b.frequency.value = fr;
+          bg.gain.setValueAtTime(0.0001, tl + 0.02); bg.gain.linearRampToValueAtTime(v, tl + 0.03); bg.gain.exponentialRampToValueAtTime(0.0001, tl + 0.6);
+          b.connect(bg); this.out(bg, pan); b.start(tl + 0.02); b.stop(tl + 0.62);
+        }
+      }
+
       playUiBlip(freq = 480) {
         if (!this.ctx || !this.enabled) return;
         const now = this.ctx.currentTime;
@@ -2689,10 +2772,13 @@
       ]
     };
     const catTag = (part, role) => -(10 + part * 4 + role);
-    function shapeCat(mat) {
+    // opt (things a cat wears, CAT_WEAR): coats = its own colour rows (the bow's colours, role 1 / 2 / 3 as
+    // in the fur), key = its program key, wear = aLook.w lifts it (local y), dropping onto the cat
+    function shapeCat(mat, opt = {}) {
       const base = mat.onBeforeCompile;
-      const first = CAT.fur[0].map((h) => C(h));
-      const coats = CAT.fur.flatMap((coat) => coat.map((h, r) => { const c = C(h); return new THREE.Vector3(c[0] / first[r][0], c[1] / first[r][1], c[2] / first[r][2]); }));
+      const rows = opt.coats || CAT.fur;
+      const first = rows[0].map((h) => C(h));
+      const coats = rows.flatMap((coat) => coat.map((h, r) => { const c = C(h); return new THREE.Vector3(c[0] / first[r][0], c[1] / first[r][1], c[2] / first[r][2]); }));
       mat.onBeforeCompile = (sh, renderer) => {
         base.call(mat, sh, renderer);
         sh.uniforms.uCatFur = { value: coats };
@@ -2741,6 +2827,7 @@
                   transformed.y += max(0.0, sin(uTime * 1.25 + ph + 1.2)) * 0.007 * k * k;
                 }
               }
+              ${opt.wear ? 'transformed.y += aLook.w;' : ''}
             }`)
           .replace('#include <color_vertex>', `#include <color_vertex>
             {
@@ -2758,8 +2845,111 @@
         sh.fragmentShader = sh.fragmentShader.replace('vec4 cwT = texture(uTexA, vec3(vTuv, cwL));',
           `vec4 cwT = texture(uTexA, vec3(vTuv, cwL), cwL > ${(L_CATFACE - 0.5).toFixed(1)} ? -1.6 : 0.0);`);
       };
-      mat.customProgramCacheKey = () => 'mori-cat';
+      const key = opt.key || 'mori-cat';
+      mat.customProgramCacheKey = () => key;
     }
+
+    // THINGS A CAT WEARS (소품): one slot on the head, one round the neck; the headphones are always on.
+    // Each look is one instanced mesh (catWearMesh), drawn only while some cat wears it: CAT LIFE copies
+    // the cat's matrix and head pose into it each frame (head things are tagged part 1 so shapeCat turns
+    // them with the head, neck things part 0), and aLook.w drops it from above when it is put on. No
+    // shadow (the cat's own covers it; the shadow pass has no head pose). The bow's colours are coat rows.
+    const WEAR_FALL = 0.34, WEAR_DROP = 0.42; // s to fall onto the cat, from how high (cat units)
+    const CAT_HAT_DEFAULT = 'bow_pink';
+    const BOW_COLOURS = [['#ff78a0', '#e0527a'], ['#7cc4ef', '#4f9bd0'], ['#ffd45e', '#e3a832'], ['#e8483e', '#b8302c'], ['#b9a0ef', '#8f74cf']];
+    const wearTag = (part, role, o = {}) => Object.assign({ sway: catTag(part, role), jit: 0, rough: .8 }, o);
+    const CAT_WEAR_MESHES = {
+      // angular bow on the right of the brow, tilted: two flat triangular wings, a square knot, two tails
+      bow: { seed: 331, coats: BOW_COLOURS.map(([a, b]) => [a, b, a]), build(S) {
+        const BOW = C(BOW_COLOURS[0][0]), BOW_D = C(BOW_COLOURS[0][1]);
+        const B = new Soup(), flat = (v) => { v.z *= .45; };
+        for (const s of [-1, 1]) {
+          B.cone(.0125, .021, s * .0115, 0, 0, BOW, wearTag(1, 1, { n: 3, rough: .35, r: [0, 0, s * Math.PI / 2], deform: flat }));
+          B.cone(.004, .012, s * .0045, -.0085, .001, BOW_D, wearTag(1, 2, { n: 3, rough: .4, r: [0, 0, Math.PI + s * .45], deform: flat }));
+        }
+        B.box(.0075, .0085, .0065, 0, 0, .0015, BOW_D, wearTag(1, 2, { rough: .4 }));
+        S.merge(B, { p: [.02, .137, .03], r: [-.45, .12, -.32] });
+      } },
+      // straw hat: a wide brim, a low crown with a red band, tipped back so the face shows
+      straw: { seed: 337, build(S) {
+        const STRAW = C('#e6c47a'), STRAW_D = C('#cfa45c'), BAND = C('#c95b40');
+        const H = new Soup();
+        H.cyl(.064, .0045, 0, 0, 0, STRAW, wearTag(1, 0, { n: 14, l: L_CLOTH, rough: .95 }));
+        H.cyl(.0645, .0018, 0, -.0028, 0, STRAW_D, wearTag(1, 0, { n: 14, l: L_CLOTH, rough: .95 }));
+        H.cyl(.036, .028, 0, .016, 0, STRAW, wearTag(1, 0, { n: 12, rt: .86, l: L_CLOTH, rough: .95 }));
+        H.cyl(.0368, .007, 0, .0058, 0, BAND, wearTag(1, 0, { n: 12, rt: .97, rough: .7 }));
+        S.merge(H, { p: [-.004, .158, -.006], r: [-.16, 0, .1] });
+      } },
+      // knit beanie: a soft dome over the ears, a cream cuff, a pom-pom
+      beanie: { seed: 347, build(S) {
+        const KNIT = C('#d9694f'), CUFF = C('#f1e4c9'), POM = C('#f6ecd8');
+        const B = new Soup();
+        B.sph(.048, 0, 0, 0, KNIT, wearTag(1, 0, { sc: [1.08, .92, .9], w: 12, h: 8, smooth: false, l: L_CLOTH, rough: 1, deform: (v) => { if (v.y < 0) v.y = 0; } }));
+        B.torus(.049, 0, .003, 0, CUFF, wearTag(1, 0, { n: 14, t: .2, m: 5, r: [Math.PI / 2, 0, 0], l: L_CLOTH, rough: 1, deform: (v) => { v.x *= 1.08; v.y *= .9; } }));
+        B.sph(.014, 0, .05, 0, POM, wearTag(1, 0, { w: 8, h: 6, smooth: false, l: L_CLOTH, rough: 1 }));
+        S.merge(B, { p: [0, .131, -.004], r: [-.12, 0, -.06] });
+      } },
+      // flower crown: a thin vine round the head, daisies (bigger in front) and small leaves
+      crown: { seed: 353, build(S) {
+        const VINE = C('#6f9a4a'), LEAF = C('#86b45a'), MID = C('#f2bf45');
+        const PET = [C('#fbf6ec'), C('#f6b8c8'), C('#fbf6ec'), C('#f9d77a')];
+        const F = new Soup(), N = 8;
+        F.torus(.039, 0, 0, 0, VINE, wearTag(1, 0, { n: 16, t: .1, m: 4, r: [Math.PI / 2, 0, 0], deform: (v) => { v.x *= 1.08; } }));
+        for (let k = 0; k < N; k++) {
+          const a = k / N * TAU, x = Math.sin(a) * .042, z = Math.cos(a) * .039;
+          const r = .0072 + (Math.cos(a) * .5 + .5) * .0038, pc = PET[k % PET.length];
+          const D = new Soup(); // a daisy facing +z: five petals round a centre
+          for (let q = 0; q < 5; q++) {
+            const b = q / 5 * TAU + k;
+            D.sph(r * .55, Math.cos(b) * r * .72, Math.sin(b) * r * .72, 0, pc, wearTag(1, 0, { sc: [1, .6, .35], w: 6, h: 4, smooth: false, r: [0, 0, b], rough: .7 }));
+          }
+          D.sph(r * .42, 0, 0, r * .18, MID, wearTag(1, 0, { sc: [1, 1, .6], w: 6, h: 4, smooth: false, rough: .7 }));
+          const T = new Soup(); T.merge(D, { r: [-.55, 0, 0] }); // tipped up, then turned to face out
+          F.merge(T, { p: [x, .003, z], ry: a });
+          const al = a + Math.PI / N;
+          F.sph(.0055, Math.sin(al) * .043, .001, Math.cos(al) * .04, LEAF, wearTag(1, 0, { sc: [1.7, .45, .8], w: 6, h: 4, smooth: false, r: [0, al + Math.PI / 2, 0] }));
+        }
+        S.merge(F, { p: [0, .135, .002], r: [.22, 0, .05] });
+      } },
+      // Christmas hat: a red cone that flops to one side, a white fur rim, a pom-pom on the tip
+      santa: { seed: 359, build(S) {
+        const RED = C('#d2403a'), FUR = C('#f6f1e6');
+        const H = new Soup();
+        H.cone(.044, .075, 0, .0375, 0, RED, wearTag(1, 0, { n: 10, l: L_CLOTH, rough: 1, deform: (v) => {
+          const k = clamp((v.y + .0375) / .075, 0, 1); v.x += k * k * .028; v.y -= k * k * .01; v.z *= .95;
+        } }));
+        H.torus(.043, 0, .002, 0, FUR, wearTag(1, 0, { n: 14, t: .24, m: 5, r: [Math.PI / 2, 0, 0], l: L_CLOTH, rough: 1, deform: (v) => { v.x *= 1.06; } }));
+        H.sph(.012, .028, .066, 0, FUR, wearTag(1, 0, { w: 8, h: 6, smooth: false, l: L_CLOTH, rough: 1 }));
+        S.merge(H, { p: [-.002, .138, -.004], r: [-.1, 0, .12] });
+      } },
+      // bell collar: a red strap under the chin, a gold bell in front
+      bell: { seed: 367, build(S) {
+        const STRAP = C('#cf4a4a'), GOLD = C('#e9bf52'), GOLD_D = C('#9c7426');
+        S.torus(.031, 0, .074, .001, STRAP, wearTag(0, 0, { n: 16, t: .17, m: 4, r: [Math.PI / 2, 0, 0], rough: .6, deform: (v) => { v.x *= 1.04; } }));
+        S.cyl(.003, .005, 0, .0715, .036, GOLD_D, wearTag(0, 0, { n: 6, rough: .4 }));
+        S.sph(.0085, 0, .064, .04, GOLD, wearTag(0, 0, { w: 8, h: 6, rough: .3 }));
+        S.box(.009, .0013, .003, 0, .0615, .0476, GOLD_D, wearTag(0, 0, { rough: .4 }));
+      } },
+      // scarf: a thick green wrap, a knot at the front and two tails hanging out over the chest
+      scarf: { seed: 373, build(S) {
+        const SC = C('#4f8d62'), SC_D = C('#3b6e4c');
+        S.torus(.032, 0, .077, .001, SC, wearTag(0, 0, { n: 16, t: .3, m: 6, r: [Math.PI / 2, 0, 0], l: L_CLOTH, rough: 1, deform: (v) => { v.x *= 1.05; } }));
+        S.sph(.009, .014, .07, .037, SC_D, wearTag(0, 0, { w: 7, h: 5, smooth: false, l: L_CLOTH, rough: 1 }));
+        S.box(.013, .034, .005, .02, .052, .046, SC, wearTag(0, 0, { r: [-.18, 0, .18], l: L_CLOTH, rough: 1 }));
+        S.box(.012, .028, .005, .009, .054, .047, SC_D, wearTag(0, 0, { r: [-.15, 0, -.12], l: L_CLOTH, rough: 1 }));
+      } }
+    };
+    // what the window offers (slot, the mesh it is, the bow colour row)
+    const CAT_WEAR = [
+      ...['bow_pink', 'bow_sky', 'bow_yellow', 'bow_red', 'bow_lavender'].map((id, tint) => ({ id, slot: 'head', mesh: 'bow', tint, name: ['분홍 리본', '하늘색 리본', '노란 리본', '빨간 리본', '보라 리본'][tint] })),
+      { id: 'straw', slot: 'head', mesh: 'straw', name: '밀짚모자' },
+      { id: 'beanie', slot: 'head', mesh: 'beanie', name: '털실 비니' },
+      { id: 'crown', slot: 'head', mesh: 'crown', name: '꽃 화관' },
+      { id: 'santa', slot: 'head', mesh: 'santa', name: '크리스마스 모자' },
+      { id: 'bell', slot: 'neck', mesh: 'bell', name: '방울 목걸이' },
+      { id: 'scarf', slot: 'neck', mesh: 'scarf', name: '스카프' }
+    ];
+    const WEAR_BY_ID = Object.fromEntries(CAT_WEAR.map((w) => [w.id, w]));
 
     // Small iso icon rendered from the real model (HDR target -> gamma -> 40px canvas)
     function renderSoupIcon(renderer, geometry) {
@@ -2861,14 +3051,13 @@
         { el: 'circle', cx: 34.6, cy: 28.6, r: 1.4, f: '#fff3e2', ns: true },
         { el: 'path', d: 'M14.5 42.5l1.8-5M17.6 42.5l.8-6M20.4 42.5l-.4-4' }
       ],
-      // animal: a cat's face, ears up
+      // animal: a paw print, a round pad and four toe beans
       animal: [
-        { el: 'path', d: 'M15.5 41.5c-2.4-3.8-3-8.6-1.6-12.8L13 14.5l9.2 7.2c1.9-.7 3.8-1 5.8-1s3.9.3 5.8 1l9.2-7.2-.9 14.2c1.4 4.2.8 9-1.6 12.8c-3 3-7.6 4.5-12.5 4.5s-9.5-1.5-12.5-4.5z', f: '#dba364' },
-        { el: 'path', d: 'M17 19.5l.5 6.5 4.6-3.6zM39 19.5l-.5 6.5-4.6-3.6z', f: '#eba3a6', ns: true },
-        { el: 'circle', cx: 22.4, cy: 32, r: 2.3, f: '#5b3a1f', ns: true },
-        { el: 'circle', cx: 33.6, cy: 32, r: 2.3, f: '#5b3a1f', ns: true },
-        { el: 'path', d: 'M26.2 36.6h3.6L28 38.8z', f: '#e8798a' },
-        { el: 'path', d: 'M28 38.8v1.6M11.5 36.5l6 1M11.5 40.5l6-1M44.5 36.5l-6 1M44.5 40.5l-6-1' }
+        { el: 'path', d: 'M28 29.5c4.8 0 10 4.8 10 9.6c0 3.1-2.3 4.9-5 4.9c-1.9 0-3.2-1-5-1s-3.1 1-5 1c-2.7 0-5-1.8-5-4.9c0-4.8 5.2-9.6 10-9.6z', f: '#e7a3a3' },
+        { el: 'ellipse', cx: 15.6, cy: 27.8, rx: 3.6, ry: 4.5, f: '#e7a3a3' },
+        { el: 'ellipse', cx: 22.6, cy: 19.4, rx: 3.8, ry: 4.9, f: '#e7a3a3' },
+        { el: 'ellipse', cx: 33.4, cy: 19.4, rx: 3.8, ry: 4.9, f: '#e7a3a3' },
+        { el: 'ellipse', cx: 40.4, cy: 27.8, rx: 3.6, ry: 4.5, f: '#e7a3a3' }
       ],
       // terrain: two grassy terraces / a mound with an arrow up / a dip with an arrow down
       terrain: [
@@ -2979,6 +3168,11 @@
       ],
       close: [
         { el: 'path', d: 'M20 20l16 16M36 20L20 36' }
+      ],
+      // the cat's "nothing worn" card: an empty dashed ring
+      none: [
+        { el: 'circle', cx: 28, cy: 28, r: 11 },
+        { el: 'path', d: 'M20.5 35.5l15-15' }
       ],
       // save: an open book with a ribbon marker / an arrow down into a tray / an arrow up out of it
       book: [
@@ -5436,7 +5630,7 @@
           stone(-.105, .106, .034, .025, .028, .34, mixC(MCOL.stoneD, warmGrey, .42));
         }
       },
-      // 동물: a kitten in white headphones with a pink bow, sitting (real size: a little lower than a
+      // 동물: a kitten in white headphones (a pink bow by default, CAT_WEAR), sitting (real size: a little lower than a
       // bench seat). Parts are tagged in aSurf.z (catTag) so the shader can turn the head about the
       // neck, sway the tail, recolour the fur and show the photo face of the coat (CAT, shapeCat, CAT LIFE)
       cat: {
@@ -5457,7 +5651,7 @@
           const [BASE, STRIPE, LIGHT] = CAT.fur[0].map((h) => C(h));
           const BIB = mixC(BASE, LIGHT, .45), PAW = mixC(BASE, LIGHT, .25); // the picture: a warm coat all over, only a hint of cream
           const EAR_IN = C('#e3a1a4');
-          const PHONE = C('#f2f0ea'), PAD = C('#b4aea6'), CAP = C('#dcd8d0'), BOW = C('#ff78a0'), BOW_D = C('#e0527a');
+          const PHONE = C('#f2f0ea'), PAD = C('#b4aea6'), CAP = C('#dcd8d0');
           const t = (part, role) => catTag(part, role);
           const fur = (part, role, o = {}) => Object.assign({ l: L_PLAIN, rough: .95, jit: .04, sway: t(part, role) }, o);
           const facet = (o) => Object.assign({ smooth: false, w: 9, h: 7 }, o);
@@ -5520,17 +5714,7 @@
             S.cyl(.014, .004, s * .065, .1, -.008, CAP, shell(1, { n: 10, r: [0, 0, Math.PI / 2], rough: .3 }));
             S.seg([s * .055, .113, -.012], [s * .056, .104, -.009], .0045, .0045, PHONE, shell(1, { n: 6, rough: .35 }));
           }
-          // angular pink bow on the right of the brow, tilted: two flat triangular wings, a square knot, two
-          // little tails
-          {
-            const B = new Soup(), flat = (v) => { v.z *= .45; };
-            for (const s of [-1, 1]) {
-              B.cone(.0125, .021, s * .0115, 0, 0, BOW, shell(1, { n: 3, rough: .35, r: [0, 0, s * Math.PI / 2], deform: flat }));
-              B.cone(.004, .012, s * .0045, -.0085, .001, BOW_D, shell(1, { n: 3, rough: .4, r: [0, 0, Math.PI + s * .45], deform: flat }));
-            }
-            B.box(.0075, .0085, .0065, 0, 0, .0015, BOW_D, shell(1, { rough: .4 }));
-            S.merge(B, { p: [.02, .137, .03], r: [-.45, .12, -.32] });
-          }
+          // (the bow is a thing it wears now: CAT_WEAR_MESHES.bow)
         }
       }
     };
@@ -7865,6 +8049,43 @@
         scene.add(ghost);
         ghostMeshesById[def.id] = ghost;
       }
+      // the things a cat wears (CAT_WEAR_MESHES): one instanced mesh each, filled by CAT LIFE
+      const catWearMesh = {};
+      function buildCatWear() {
+        for (const key in CAT_WEAR_MESHES) {
+          const w = CAT_WEAR_MESHES[key];
+          const def = { id: 'wear:' + key, type: 'soup', seed: w.seed, ownRng: true, dropGroups: 2, ao: null, build: w.build, explodeTier: 0, explodeSliceFactor: 0.35, glow: null, contactRadius: 0 };
+          const { geometry } = buildSoupAsset(def);
+          // icons, one per colour row: the vertex colours of roles 1..3 scaled like the shader does
+          const rows = w.coats || [[]];
+          w.icons = rows.map((row, ri) => {
+            const g = geometry.clone(), col = g.attributes.color.array, surf = g.attributes.aSurf.array;
+            if (ri) for (let v = 0; v < col.length / 3; v++) {
+              const cc = -surf[v * 4 + 2] - 10, role = Math.round(cc - Math.floor(cc / 4 + 0.01) * 4);
+              if (cc < -0.5 || role < 1) continue;
+              const a = C(rows[0][role - 1]), b = C(row[role - 1]);
+              for (let c = 0; c < 3; c++) col[v * 3 + c] *= b[c] / a[c];
+            }
+            const icon = renderSoupIcon(renderer, g);
+            g.dispose();
+            return icon;
+          });
+          geometry.setAttribute('aSpawn', new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES).fill(-100), 1));
+          addEraseAttrs(geometry, MAX_INSTANCES);
+          geometry.setAttribute('aVariant', new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES), 1).setUsage(THREE.DynamicDrawUsage));
+          geometry.setAttribute('aLook', new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 4), 4).setUsage(THREE.DynamicDrawUsage));
+          geometry.attributes.aVanish.setUsage(THREE.DynamicDrawUsage);
+          geometry.attributes.aHot.setUsage(THREE.DynamicDrawUsage);
+          const mat = makeSoupMaterial(def);
+          shapeCat(mat, { coats: w.coats || [['#ffffff', '#ffffff', '#ffffff']], key: 'mori-cat-wear-' + key, wear: true });
+          const m = makeSoupInstMesh(def, geometry, mat, MAX_INSTANCES);
+          m.castShadow = false;
+          m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          m.visible = false;
+          m.userData.n = 0;
+          catWearMesh[key] = m;
+        }
+      }
       ITEM_DEFS.forEach((def) => {
         if (def.type === '3d_cabin') {
           assetsById[def.id] = { def, iconCanvas: buildCustomIcon('cabin') };
@@ -7904,6 +8125,7 @@
             look.setUsage(THREE.DynamicDrawUsage);
             asset.geometry.setAttribute('aLook', look);
             shapeCat(soupMat);
+            buildCatWear();
           }
           ghostMesh.visible = false;
           scene.add(ghostMesh);
@@ -8587,6 +8809,50 @@
       catNoteMesh.visible = false;
       scene.add(catNoteMesh);
 
+      // each worn thing: the cat's matrix and head pose, dropping from above for WEAR_FALL after it is
+      // put on (or after its cat has landed), a little bounce, floating away with its cat or when taken off
+      function syncCatWear(mesh, n, elapsed) {
+        for (const k in catWearMesh) catWearMesh[k].userData.n = 0;
+        for (let j = catWearGone.length - 1; j >= 0; j--) if (elapsed - catWearGone[j].at > VANISH_T) catWearGone.splice(j, 1);
+        if (n) {
+          const e = mesh.instanceMatrix.array, look = mesh.geometry.attributes.aLook.array, sp = mesh.userData.spawnAttr.array;
+          const van = mesh.geometry.attributes.aVanish.array, hot = mesh.geometry.attributes.aHot.array, wears = mesh.userData.wears || [];
+          for (let i = 0; i < n; i++) {
+            const w = wears[i];
+            if (!w) continue;
+            const put = (wid, start, gone) => {
+              const it = WEAR_BY_ID[wid], wm = it && catWearMesh[it.mesh];
+              if (!wm || wm.userData.n >= MAX_INSTANCES) return;
+              const t = elapsed - start;
+              if (t < 0) return; // not yet: it drops once the cat has landed
+              let off = 0;
+              if (t < WEAR_FALL) { const f = t / WEAR_FALL; off = WEAR_DROP * (1 - f * f); }
+              else if (t < WEAR_FALL + 0.3) { const u = (t - WEAR_FALL) / 0.3; off = 0.014 * Math.sin(u * Math.PI) * (1 - u); }
+              const k = wm.userData.n++, a = wm.instanceMatrix.array, g = wm.geometry.attributes;
+              for (let c = 0; c < 16; c++) a[k * 16 + c] = e[i * 16 + c];
+              for (let c = 0; c < 3; c++) g.aLook.array[k * 4 + c] = look[i * 4 + c];
+              g.aLook.array[k * 4 + 3] = off;
+              g.aVariant.array[k] = it.tint || 0;
+              g.aVanish.array[k] = gone;
+              g.aHot.array[k] = hot[i];
+            };
+            const land = sp[i] + 0.5;
+            if (w === wearFollow) setWearAnchor(e[i * 16 + 12], e[i * 16 + 13], e[i * 16 + 14], 0.11 * Math.hypot(e[i * 16 + 4], e[i * 16 + 5], e[i * 16 + 6]), mesh);
+            put(catHat(w), Math.max(land, w.hatT ?? -1e9), van[i]);
+            put(catNeck(w), Math.max(land, w.neckT ?? -1e9), van[i]);
+            for (const g of catWearGone) if (g.ref === w) put(g.id, -1e9, Math.min(van[i], g.at));
+          }
+        }
+        for (const k in catWearMesh) {
+          const wm = catWearMesh[k], c = wm.userData.n;
+          if (!c && !wm.visible) continue;
+          wm.count = c;
+          wm.visible = c > 0;
+          if (!c) continue;
+          wm.instanceMatrix.needsUpdate = true;
+          for (const name of ['aLook', 'aVariant', 'aVanish', 'aHot']) wm.geometry.attributes[name].needsUpdate = true;
+        }
+      }
       function updateCats(dt, elapsed) {
         const mesh = instancedById.cat;
         const n = mesh && mesh.visible ? mesh.count : 0;
@@ -8698,9 +8964,14 @@
           }
           attr.needsUpdate = true;
           mesh.instanceMatrix.needsUpdate = true;
+          syncCatWear(mesh, n, elapsed);
           if (moved) markShadowsDirty(0.15); // a falling or hopping cat: its shadow follows
           if (catStates.size > seen.size) for (const k of catStates.keys()) if (!seen.has(k)) catStates.delete(k);
-        } else if (catStates.size) catStates.clear();
+        } else {
+          if (catStates.size) catStates.clear();
+          syncCatWear(null, 0, elapsed);
+        }
+        if (wearCat && !freeProps.includes(wearCat)) closeWear(); // its cat went (erased, undone)
         // notes: rise and drift, grow in quickly, fade out
         let m = 0;
         for (let i = catNotes.length - 1; i >= 0; i--) if (elapsed - catNotes[i].born > NOTE_LIFE || elapsed < catNotes[i].born) catNotes.splice(i, 1);
@@ -8721,8 +8992,10 @@
         catAudioTimer -= dt;
         if (catAudioTimer <= 0 && audio.ctx) {
           catAudioTimer = 0.25;
-          const zoomK = THREE.MathUtils.clamp((52 - camDist) / 32, 0, 1);
-          const level = best ? THREE.MathUtils.clamp(1.2 - bestD / 5, 0, 1) * Math.pow(zoomK, 1.5) : 0;
+          // heard only when zoomed right in (from camera distance 24, full at the closest 10) on a cat near the
+          // middle of the view: it is music in its headphones, not in the air
+          const zoomK = THREE.MathUtils.clamp((24 - camDist) / 14, 0, 1);
+          const level = best ? THREE.MathUtils.clamp(1.15 - bestD / 2.2, 0, 1) * Math.pow(zoomK, 1.6) : 0;
           audio.setCatMusic(level, best ? screenPan(best.x, best.y, best.z) : 0);
         }
         audio.updateCatMusic();
@@ -9480,8 +9753,35 @@
       }
       // a cat's own saved fields: up = put on a perch (only those look for one, so a cat beside a cabin
       // never climbs onto the eaves above it). catFields checks what comes from a save
-      const catExtra = (fp) => (fp.up ? { up: 1 } : null);
-      const catFields = (x) => (x && typeof x === 'object' && x.up === 1 ? { up: 1 } : {});
+      // hat: what is on its head (no field = the pink bow, 'none' = bare), neck: round its neck (no field = none)
+      const catHat = (fp) => (fp.hat === undefined ? CAT_HAT_DEFAULT : fp.hat);
+      const catNeck = (fp) => fp.neck || 'none';
+      const catExtra = (fp) => {
+        const x = {};
+        if (fp.up) x.up = 1;
+        if (fp.hat !== undefined) x.hat = fp.hat;
+        if (fp.neck && fp.neck !== 'none') x.neck = fp.neck;
+        return Object.keys(x).length ? x : null;
+      };
+      const wearOk = (v, slot) => typeof v === 'string' && (v === 'none' || WEAR_BY_ID[v]?.slot === slot);
+      const catFields = (x) => {
+        const o = {};
+        if (!x || typeof x !== 'object') return o;
+        if (x.up === 1) o.up = 1;
+        if (wearOk(x.hat, 'head') && x.hat !== CAT_HAT_DEFAULT) o.hat = x.hat;
+        if (wearOk(x.neck, 'neck') && x.neck !== 'none') o.neck = x.neck;
+        return o;
+      };
+      // put `id` on a cat's slot: the new one drops on (hatT / neckT), the old one floats away (catWearGone)
+      const catWearGone = []; // { ref, id, at }
+      function setCatWear(fp, slot, id, now) {
+        const cur = slot === 'head' ? catHat(fp) : catNeck(fp);
+        if (cur === id) return false;
+        if (cur !== 'none') catWearGone.push({ ref: fp, id: cur, at: now });
+        if (slot === 'head') { if (id === CAT_HAT_DEFAULT) delete fp.hat; else fp.hat = id; fp.hatT = now; }
+        else { if (id === 'none') delete fp.neck; else fp.neck = id; fp.neckT = now; }
+        return true;
+      }
       // the top a cat at (wx, wz) sits on, or null on open ground
       function catPerchY(wx, wz) {
         _perchDown.origin.set(wx, 8, wz);
@@ -9631,6 +9931,7 @@
           const vari = geo.attributes.aVariant ? geo.attributes.aVariant.array : null;
           const lineA = geo.attributes.aLine ? geo.attributes.aLine.array : null;
           const refs = (mesh.userData.refs = []);
+          const wears = def.cat ? (mesh.userData.wears = []) : null; // a cat: whose hat and collar it shows
           let n = 0;
           const put = (item) => {
             if (n >= maxN) return;
@@ -9652,6 +9953,7 @@
             van[n] = item.goneAt ?? 1e9;
             hot[n] = 0;
             refs.push(item.ref || (item.kind === 'line' ? item : null));
+            if (wears) wears.push(item.ref || item.wear || null);
             n++;
           };
           (itemBuckets[key] || []).forEach(put);
@@ -9681,7 +9983,7 @@
         else if (kind === 'snap') wy = snapGroundY(def, o.wx, o.wz, o.rotation);
         else { wy = freePropY(def, o.wx, o.wz, o); scale = o.scale || 1; }
         const cabin = def.type === '3d_cabin';
-        if (isInstancedDef(def)) vanishing.push({ kind: 'inst', id: o.id, wx, wy, wz, rotation: o.rotation, scale, spawnT: -100, goneAt: now });
+        if (isInstancedDef(def)) vanishing.push({ kind: 'inst', id: o.id, wx, wy, wz, rotation: o.rotation, scale, spawnT: -100, goneAt: now, wear: def.cat ? o : undefined });
         else if (cabin) vanishing.push({ kind: 'cabin', wx, wy, wz, rotY: o.rotation * (Math.PI / 2), goneAt: now });
         const big = cabin || def.category === 'flora' || def.category === 'build';
         if (vanishing.length < 40) burstDust(wx, wy, wz, cabin ? 14 : (big ? 7 : (isInstancedDef(def) ? 3 : 6)), cabin ? 0.6 : (big ? 0.32 : 0.2)); // a whole island going: dust for the first few
@@ -10512,16 +10814,24 @@
       function restoreIsland(isl) {
         const now = performance.now() * 0.001;
         // objects first: the ones that go float away from where they stood (on the old ground)
-        const diff = (oldList, newList, key, kind) => {
+        const diff = (oldList, newList, key, kind, adopt = null) => {
           const pool = new Map();
           for (const o of oldList) { const k = key(o); if (!pool.has(k)) pool.set(k, []); pool.get(k).push(o); }
-          const out = newList.map((n) => { const a = pool.get(key(n)); return a && a.length ? a.shift() : { ...n, spawnT: now }; });
+          const out = newList.map((n) => {
+            const a = pool.get(key(n));
+            if (!a || !a.length) return { ...n, spawnT: now };
+            const o = a.shift();
+            if (adopt) adopt(o, n);
+            return o;
+          });
           pool.forEach((a) => a.forEach((o) => vanishItem(kind, o)));
           return out;
         };
         const placed = diff([...placedItems.values()], isl.placed, (e) => `${e.id}|${e.gx}|${e.gz}|${e.rotation}`, 'placed');
         const snap = diff(snapProps, isl.snap, (o) => `${o.id}|${o.wx}|${o.wz}|${o.rotation}`, 'snap');
-        const free = diff(freeProps, isl.free, (o) => `${o.id}|${o.wx}|${o.wz}|${o.rotation}|${o.scale}|${JSON.stringify(catExtra(o))}`, 'free');
+        // a cat stays where it sits through a change of hat (that drops on / floats off by itself)
+        const free = diff(freeProps, isl.free, (o) => `${o.id}|${o.wx}|${o.wz}|${o.rotation}|${o.scale}|${o.up ? 1 : 0}`, 'free',
+          (o, n) => { if (o.id === 'cat') { setCatWear(o, 'head', catHat(n), now); setCatWear(o, 'neck', catNeck(n), now); } });
         const sPool = new Map();
         for (const f of seedFlowers) if (!f.erased) sPool.set(`${f.wx}|${f.wz}`, f);
         const seeds = isl.seeds.map((n) => {
@@ -11075,7 +11385,10 @@
       }
       function handClick(cx, cy) {
         handPick = pickEraseTarget(cx, cy, true);
-        if (handPick) audio.playUiBlip(640);
+        if (handPick && handPick.id === 'cat') { // its wardrobe (CAT WEAR WINDOW); the same cat again closes it
+          if (handPick.ref === wearClosedCat) handPick = null;
+          else { wearAnchor = null; openWear(handPick.ref, cx, cy); }
+        } else if (handPick) audio.playUiBlip(640);
         refreshEraseTarget();
       }
       // the empty hand turns the object under the pointer a 15° step; angles where it would hit
@@ -11445,6 +11758,7 @@
       // id null = put down what's held (empty hand)
       function selectTool(id, announce) {
         flushTurnEdit();
+        if (id) closeWear();
         const wasPicking = picksOnScreen();
         selectedTool = id || null;
         if (wasPicking && !picksOnScreen() && erasePointer) hoveredHit = getHitUnderClient(...erasePointer);
@@ -11536,6 +11850,247 @@
       document.getElementById('btn-eraser').addEventListener('click', () => toggleTool('delete'));
       document.getElementById('btn-rotate').addEventListener('click', (e) => rotateStep(e.shiftKey ? -1 : 1));
 
+      /* ---- CAT WEAR WINDOW (소품 창): a click on a cat with the empty hand opens its wardrobe beside it: beige
+         paper cards with the real models, no board behind them, a "nothing" card first, the head row then the
+         neck row. It stays beside the cat's head while the view pans, turns or zooms (CAT LIFE leaves the head's
+         screen point in wearAnchor each frame). Opening and closing is a genie: the board is drawn once into a
+         canvas, cut into thin columns that slide into the cat through a curved bottle neck (wearGenie, only
+         while it moves). Picking puts it on (drops from above, CAT LIFE), one undo step, saved. Closes on a
+         left press anywhere else (a right or middle drag turns or pans the view and leaves it open), on the
+         same cat again, Esc, a tool, the cat going. No text: names come up on hover (data-hint). ---- */
+      const wearPanel = document.getElementById('wear-panel'), wearGenie = document.getElementById('wear-genie');
+      let wearCat = null, wearFollow = null, wearAnchor = null, wearSide = 1, wearSize = [0, 0], wearClosedCat = null, genieRaf = 0;
+      const wearCards = [];
+      {
+        const glyph = (name) => `<svg class="card-glyph" viewBox="0 0 56 56" aria-hidden="true"><g stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${name === 'none' ? '3 3.4' : ''}">${glyphSVG(name, 'ink')}</g></svg>`;
+        let k = 0;
+        for (const slot of ['head', 'neck']) {
+          const row = wearPanel.querySelector(`.wear-row[data-slot="${slot}"]`);
+          for (const it of [{ id: 'none', slot, name: '없음' }, ...CAT_WEAR.filter((w) => w.slot === slot)]) {
+            const b = document.createElement('button');
+            b.className = 'wear-card';
+            b.dataset.wear = it.id; b.dataset.slot = slot; b.dataset.hint = it.name;
+            b.setAttribute('aria-label', it.name);
+            b.style.setProperty('--tilt', `${((h2(k, 7, 13) - 0.5) * 6).toFixed(1)}deg`);
+            if (it.id === 'none') b.innerHTML = glyph('none');
+            else b.appendChild(fitIconCanvas(CAT_WEAR_MESHES[it.mesh].icons[it.tint || 0]));
+            b.addEventListener('click', (e) => { e.stopPropagation(); pickWear(slot, it.id); });
+            row.appendChild(b);
+            wearCards.push(b);
+            k++;
+          }
+        }
+      }
+      function syncWearCards(pop = false) {
+        for (const b of wearCards) {
+          const on = !!wearCat && (b.dataset.slot === 'head' ? catHat(wearCat) : catNeck(wearCat)) === b.dataset.wear;
+          if (pop && on && !b.classList.contains('on') && !reduceMotion) b.animate([{ scale: 1 }, { scale: 1.17 }, { scale: 1.08 }], { duration: 260, easing: 'ease-out' });
+          b.classList.toggle('on', on);
+        }
+      }
+      function pickWear(slot, id) {
+        const fp = wearCat;
+        if (!fp || !freeProps.includes(fp) || intro.phase !== 'done') { closeWear(); return; }
+        beginEdit();
+        if (setCatWear(fp, slot, id, performance.now() * 0.001)) {
+          audio.playWear(id, screenPan(fp.wx, freePropY(assetsById.cat.def, fp.wx, fp.wz, fp), fp.wz));
+          queueAutosave();
+        } else audio.playUiBlip(520);
+        commitEdit();
+        syncWearCards(true);
+      }
+      // The cards float up beside the cat's head, on the side with room when it opens (right first),
+      // pinned there and leaving the screen with the cat (user 2026-11-29), bobbing slowly. Its size is fixed
+      // on the map, not on the screen (user 2026-11-29): WEAR_WORLD_W island units wide (the cat is ~0.15 tall), so
+      // it grows and shrinks with the zoom like everything else, no limits. No tilt (the camera has no perspective: a board in the scene would only look flat
+      // or skewed) and no ground shadow (user 2026-11-29). Returns the box on screen [x, y, w, h, scale]
+      let wearFoot = null, wearTailBase = null, wearTailAngle = Math.PI;
+      const wearTail = wearPanel.querySelector('.wear-tail');
+      const WEAR_WORLD_W = 0.8;
+      const wearScale = () => { // screen px per island unit (orthographic: the same everywhere on screen) × width
+        const ppu = window.innerHeight * camera.zoom / (camera.top - camera.bottom);
+        return WEAR_WORLD_W * ppu / Math.max(1, wearSize[0]);
+      };
+      function placeWearPanel() {
+        if (!wearAnchor) return null;
+        // pinned to the cat like a thing on the map: the side is picked once when it opens (wearSide, openWear),
+        // nothing keeps it on screen, so panning the cat out of view takes the cards out of view with it
+        const sc = wearScale(), w = wearSize[0] * sc, h = wearSize[1] * sc, [cx, cy] = wearAnchor, now = performance.now();
+        const gap = 10 * sc + (wearFoot ? Math.max(0, wearFoot[1] - cy) * 0.5 : 14); // clear of the head at any zoom
+        const x = Math.round(wearSide > 0 ? cx + gap : cx - gap - w), y = Math.round(cy - h + 18 * sc); // bottom just under the head
+        // still (no idle bob: it read as a sticker wobbling on the screen); it only moves when pressed
+        wearPanel.style.transformOrigin = '0 0';
+        wearPanel.style.transform = `translate(${x}px, ${y}px) scale(${sc.toFixed(4)})`;
+        if (wearTailBase) { // the tail: from under the nearest card toward the head (panel units)
+          const [bx, by] = wearTailBase;
+          wearTailAngle = Math.atan2((cy - y) / sc - by, (cx - x) / sc - bx);
+          wearTail.style.transform = `translate(${bx}px, ${by - 6}px) rotate(${wearTailAngle.toFixed(3)}rad)`;
+        }
+        return [x, y, w, h, sc];
+      }
+      // CAT LIFE: the head and the feet of the cat the cards belong to, on screen
+      const _wearV = new THREE.Vector3();
+      function setWearAnchor(x, y, z, headH, parent) {
+        // the camera moved this frame but its matrices only catch up when the scene is drawn: without this the
+        // cards trail one frame behind the view and seem to slide with the screen while it pans or turns
+        camera.updateMatrixWorld();
+        const toScreen = (yy) => { _wearV.set(x, yy, z).applyMatrix4(parent.matrixWorld).project(camera); return [(_wearV.x + 1) * 0.5 * window.innerWidth, (1 - _wearV.y) * 0.5 * window.innerHeight]; };
+        wearAnchor = toScreen(y + headH);
+        wearFoot = toScreen(y);
+        if (wearCat && !genieRaf) placeWearPanel();
+      }
+      // the board as a picture for the genie: the same colours as the CSS (WEAR_LOOK), PAD around for its shadow
+      const WEAR_LOOK = { card: ['#e6d2ab', '#cfb185'], cardOn: ['#f7e4ae', '#e2bf78'], lip: '#7f5d39', lip2: '#a07a4f', tail: '#d4b78a' };
+      const GENIE_PAD = 18;
+      function roundRectPath(g, x, y, w, h, r) {
+        g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+      }
+      function snapshotWear() {
+        const dpr = Math.min(2, window.devicePixelRatio || 1), [w, h] = wearSize, P = GENIE_PAD;
+        const c = document.createElement('canvas');
+        c.width = Math.ceil((w + P * 2) * dpr); c.height = Math.ceil((h + P * 2) * dpr);
+        const g = c.getContext('2d');
+        g.scale(dpr, dpr); g.translate(P, P);
+        if (wearTailBase) { // the tail, under the cards
+          g.save(); g.translate(wearTailBase[0], wearTailBase[1]); g.rotate(wearTailAngle);
+          g.beginPath(); g.moveTo(0, -6); g.lineTo(13, 0); g.lineTo(0, 6); g.closePath(); g.fillStyle = WEAR_LOOK.tail; g.fill(); g.restore();
+        }
+        for (const card of wearCards) { // (no board behind them: the cards float on their own)
+          const cw = card.offsetWidth, ch = card.offsetHeight, on = card.classList.contains('on');
+          g.save();
+          g.translate(card.offsetLeft + cw / 2, card.offsetTop + ch / 2 - (on ? 1 : 0));
+          g.rotate((parseFloat(card.style.getPropertyValue('--tilt')) || 0) * Math.PI / 180);
+          if (on) { // its gold glow, then a little bigger
+            g.save(); g.shadowColor = 'rgba(255, 198, 96, 0.75)'; g.shadowBlur = 12;
+            roundRectPath(g, -cw / 2 - 1, -ch / 2 - 1, cw + 2, ch + 2, 10); g.fillStyle = 'rgba(255, 210, 120, 0.35)'; g.fill(); g.restore();
+            g.scale(1.08, 1.08);
+          }
+          g.save();
+          g.shadowColor = 'rgba(40, 26, 12, 0.38)'; g.shadowBlur = 6; g.shadowOffsetY = 3;
+          roundRectPath(g, -cw / 2, -ch / 2 + 4, cw, ch, 9); g.fillStyle = WEAR_LOOK.lip; g.fill();
+          g.restore(); g.save();
+          roundRectPath(g, -cw / 2, -ch / 2 + 2, cw, ch, 9); g.fillStyle = WEAR_LOOK.lip2; g.fill();
+          g.restore();
+          const cg = g.createLinearGradient(0, -ch / 2, cw * 0.17, ch / 2), cols = on ? WEAR_LOOK.cardOn : WEAR_LOOK.card;
+          cg.addColorStop(0, cols[0]); cg.addColorStop(1, cols[1]);
+          roundRectPath(g, -cw / 2, -ch / 2, cw, ch, 9); g.fillStyle = cg; g.fill();
+          const icon = card.querySelector('canvas');
+          if (icon) { const iw = icon.offsetWidth; g.imageSmoothingEnabled = false; g.drawImage(icon, -iw / 2, -iw / 2, iw, iw); }
+          else { // the "nothing" mark, drawn from its glyph
+            const gs = (parseFloat(getComputedStyle(card.querySelector('.card-glyph')).width) || 34) / 56;
+            g.scale(gs, gs); g.translate(-28, -28);
+            g.globalAlpha = 0.7; g.strokeStyle = TOKEN_INK; g.lineWidth = 2.4; g.lineCap = 'round'; g.setLineDash([3, 3.4]);
+            for (const sh of GLYPHS.none) {
+              if (sh.el === 'circle') { g.beginPath(); g.arc(sh.cx, sh.cy, sh.r, 0, TAU); g.stroke(); }
+              else g.stroke(new Path2D(sh.d));
+            }
+          }
+          g.restore();
+        }
+        const SW = w + P * 2, SH = h + P * 2, tops = [...new Set(wearCards.map((c) => c.offsetTop))].sort((a, b) => a - b);
+        const regions = wearCards.map((card) => {
+          const L = card.offsetLeft, T = card.offsetTop, cw = card.offsetWidth, ch = card.offsetHeight;
+          const row = wearCards.filter((c) => c.offsetTop === T), first = row[0] === card, last = row[row.length - 1] === card;
+          const mid = (L + cw / 2) / w; // 0 at the left edge .. 1 at the right
+          return {
+            x0: first ? 0 : P + L - 2.5, x1: last ? SW : P + L + cw + 2.5,
+            y0: T === tops[0] ? 0 : P + T - 3, y1: T === tops[tops.length - 1] ? SH : P + T + ch + 3,
+            d: (wearSide > 0 ? 1 - mid : mid) * GENIE_STAGGER // opening: nearest first; closing: farthest first
+          };
+        });
+        regions.sort((a, b) => a.d - b.d); // the nearer ones drawn last: on top where two cross
+        return { c, dpr, regions, SH };
+      }
+      // one genie frame: p 0 = the cards as they are, 1 = all gone into the cat. Columns 2 px wide slide toward
+      // the cat (slide); the band each column fills narrows along an S curve from full height at the far side to
+      // a thin neck at the cat (bend), so the cards pour through a bottle neck. Each card is a little out of step
+      // with its neighbour (GENIE_STAGGER of the way): opening, the ones nearest the cat settle first and the far
+      // ones follow; closing, the far ones start in first. Still one pouring flow
+      const GENIE_COL = 2, GENIE_STAGGER = 0.16, ease = (t) => (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t));
+      function drawGenie(snap, rect, p) {
+        const cv = wearGenie, W = window.innerWidth, H = window.innerHeight, dpr = snap.dpr;
+        if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+        const g = cv.getContext('2d');
+        g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height);
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const sc = rect[4] || 1, P = GENIE_PAD * sc, bx = rect[0] - P, by = rect[1] - P, sw = rect[2] + P * 2, sh = rect[3] + P * 2;
+        const [tx, ty] = wearAnchor, side = wearSide;
+        const far = side > 0 ? bx + sw : bx, span = Math.max(1, side * (far - tx));
+        const neck = 5, cy0 = by + sh / 2, step = GENIE_COL / sc, fy = sh / snap.SH;
+        g.imageSmoothingEnabled = true;
+        for (const r of snap.regions) {
+          const q = clamp((p - r.d) / (1 - GENIE_STAGGER), 0, 1);
+          const bend = ease(clamp(q / 0.5, 0, 1)), slide = Math.pow(clamp((q - 0.22) / 0.78, 0, 1), 1.6) * (span + 4);
+          for (let ux = r.x0; ux < r.x1; ux += step) { // ux: picture px (scale 1)
+            const cw = Math.min(step, r.x1 - ux);
+            const x = bx + ux * sc - side * slide, d = side * (side > 0 ? x - tx : x + cw * sc - tx);
+            if (d <= 0) continue; // through the neck, into the cat
+            const u = clamp(d / span, 0, 1), k = u * u * (3 - 2 * u); // the bottle: thin at the cat, full far off
+            const half = sh / 2 + (neck / 2 - sh / 2) * (1 - k) * bend;
+            const cy = cy0 + (ty - cy0) * (1 - k) * bend, f = (2 * half) / sh * fy;
+            g.globalAlpha = clamp(d / 14, 0, 1);
+            g.drawImage(snap.c, ux * dpr, r.y0 * dpr, cw * dpr, (r.y1 - r.y0) * dpr, x, cy - half + r.y0 * f, cw * sc + 0.5, (r.y1 - r.y0) * f);
+          }
+        }
+      }
+      function runGenie(open) {
+        if (genieRaf) cancelAnimationFrame(genieRaf);
+        genieRaf = 0;
+        const done = () => {
+          genieRaf = 0;
+          wearGenie.getContext('2d').clearRect(0, 0, wearGenie.width, wearGenie.height);
+          wearGenie.style.display = 'none';
+          wearPanel.classList.remove('genie');
+          if (!open) wearFollow = null;
+          else {
+            placeWearPanel();
+            if (!reduceMotion) for (const c of wearCards) c.animate([{ translate: '0 -2px' }, { translate: c.classList.contains('on') ? '0 -1px' : '0 0' }], { duration: 180, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' });
+          }
+        };
+        if (reduceMotion || !wearAnchor) { done(); return; }
+        const snap = snapshotWear(), T = open ? 580 : 470, t0 = performance.now();
+        wearPanel.classList.add('genie');
+        wearGenie.style.display = 'block';
+        const step = () => {
+          const f = Math.min(1, (performance.now() - t0) / T), rect = placeWearPanel();
+          if (rect) drawGenie(snap, rect, open ? 1 - ease(f) : ease(f));
+          if (f < 1) genieRaf = requestAnimationFrame(step); else done();
+        };
+        genieRaf = requestAnimationFrame(step);
+      }
+      function openWear(fp, cx, cy) {
+        if (intro.phase !== 'done' || isPhotoMode || isExploded) return;
+        wearCat = wearFollow = fp;
+        if (!wearAnchor) { wearAnchor = [cx, cy]; wearFoot = null; }
+        syncWearCards();
+        wearPanel.classList.add('open');
+        wearPanel.style.transform = 'none';
+        wearSize = [wearPanel.offsetWidth, wearPanel.offsetHeight];
+        wearSide = wearAnchor[0] + wearSize[0] * wearScale() + 30 <= window.innerWidth ? 1 : -1; // right, or left when no room
+        // the tail's root: under the card nearest the cat, a little up from its bottom (the bottom-left card on
+        // the right side, the last card of the second row on the left side)
+        const near = wearSide > 0 ? wearCards.find((c) => c.dataset.slot === 'neck') : wearCards.filter((c) => c.dataset.slot === 'head').pop();
+        wearTailBase = [wearSide > 0 ? near.offsetLeft + 4 : near.offsetLeft + near.offsetWidth - 4, near.offsetTop + near.offsetHeight * 0.62];
+        placeWearPanel();
+        runGenie(true);
+        audio.playPaper(true);
+      }
+      function closeWear() {
+        if (!wearPanel.classList.contains('open')) { wearCat = null; return; }
+        wearPanel.classList.remove('open');
+        wearCat = null;
+        runGenie(false);
+        audio.playPaper(false);
+      }
+      // a left press anywhere outside closes it (capture: before the scene sees the press). The same cat
+      // pressed again only closes it (handClick reads wearClosedCat); right / middle drags leave it open
+      window.addEventListener('pointerdown', (e) => {
+        wearClosedCat = null;
+        if (e.button !== 0 || !wearPanel.classList.contains('open') || wearPanel.contains(e.target)) return;
+        wearClosedCat = wearCat;
+        closeWear();
+      }, true);
+
       // number keys: 1..5 = category; pressing the same one again steps to its next item
       function selectCategoryByIndex(ci) {
         const cat = CATEGORIES[ci];
@@ -11618,6 +12173,7 @@
 
       const resetPopover = document.getElementById('reset-popover');
       function setPhotoMode(enabled) {
+        if (enabled) closeWear();
         isPhotoMode = enabled;
         document.body.classList.toggle('photo-mode', enabled);
         resetPopover.classList.remove('open');
@@ -11989,8 +12545,9 @@
         if (e.key === 'Escape') {
           // closes what's open first; with nothing open it puts down what's held (then lets go of a picked object)
           const open = isPhotoMode || resetPopover.classList.contains('open') || document.getElementById('help-panel').classList.contains('open')
-            || !!openWrap || document.getElementById('save-panel').classList.contains('open');
+            || !!openWrap || document.getElementById('save-panel').classList.contains('open') || wearPanel.classList.contains('open');
           if (isPhotoMode) setPhotoMode(false);
+          closeWear();
           resetPopover.classList.remove('open');
           toggleHelp(false);
           closeTray();
@@ -12030,7 +12587,7 @@
       const islandRoot = new THREE.Group();
       scene.add(islandRoot);
       for (const o of [chunkTopSurface, chunkSubsoil, chunkBedrock, cabinGroupContainer, glowGroup,
-        smokeInst, flameInst, emberPoints, catNoteMesh, ...Object.values(instancedById)]) islandRoot.add(o);
+        smokeInst, flameInst, emberPoints, catNoteMesh, ...Object.values(instancedById), ...Object.values(catWearMesh)]) islandRoot.add(o);
 
       // draw the shared cabin part materials once now, off screen (a cabin's separate parts are only
       // drawn while it drops in, so otherwise the first placement builds their shaders mid-drop).
@@ -12993,6 +13550,10 @@
           cats: () => { const m = instancedById.cat, a = m.geometry.attributes.aLook.array; return { n: m.visible ? m.count : 0, looks: Array.from(a.slice(0, (m.visible ? m.count : 0) * 4)), notes: catNotes.length, noteMesh: catNoteMesh.visible ? noteGeo.instanceCount : 0, level: audio.catLevel, bpm: audio.catBpm, beat: audio.catBeat(), scheduled: audio.catNext }; },
           catPointer: (x, y) => { catPointer = x === null ? null : [x, y]; },
           catYawn: () => { catYawnNow = true; },
+          catWear: () => freeProps.filter((o) => o.id === 'cat').map((o) => [catHat(o), catNeck(o)]),
+          wearMeshes: () => Object.fromEntries(Object.entries(catWearMesh).map(([k, m]) => [k, m.visible ? m.count : 0])),
+          wearDrop: () => Object.fromEntries(Object.entries(catWearMesh).filter(([, m]) => m.visible).map(([k, m]) => [k, Array.from(m.geometry.attributes.aLook.array.slice(0, m.count * 4)).filter((_, i) => i % 4 === 3)])),
+          wearPanel: () => ({ anchor: wearAnchor, side: wearSide, open: wearPanel.classList.contains('open'), cards: wearCards.length, on: wearCards.filter((b) => b.classList.contains('on')).map((b) => b.dataset.wear), rect: (() => { const r = wearPanel.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })() }),
           catPerchY: (x, z) => catPerchY(x, z),
           catY: () => { const m = instancedById.cat; return Array.from({ length: m.visible ? m.count : 0 }, (_, i) => m.instanceMatrix.array[i * 16 + 13]); },
           variantsOf: (id) => { const m = instancedById[id], a = m && m.geometry.attributes.aVariant; return a ? Array.from(a.array.slice(0, m.count)) : null; },

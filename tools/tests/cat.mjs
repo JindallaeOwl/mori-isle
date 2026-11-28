@@ -101,7 +101,9 @@ export default async ({ wait, evaluate, mouse, wheel, send, log }) => {
 
   // headphone music: silent far out, plays when zoomed in near the cat
   const [sx, sy] = await J(`__mori.project(${cx}, 0, ${cz})`);
-  for (let i = 0; i < 14; i++) { await wheel(sx, sy, -120); await wait(80); }
+  await wait(800);
+  ok('no headphone music at the default zoom', (await cats()).level < 0.01, String((await cats()).level));
+  for (let i = 0; i < 30; i++) { await wheel(sx, sy, -120); await wait(80); }
   await wait(2500);
   const m = await cats();
   const st = await J('__mori.state()');
@@ -162,6 +164,44 @@ export default async ({ wait, evaluate, mouse, wheel, send, log }) => {
       }
       ok('back to one cat', (await list()).length === n0, JSON.stringify(await list()));
     }
+  }
+
+  // the wardrobe: an empty-hand click on the cat opens it beside the cat, a pick drops on, undo takes it back
+  {
+    ok('empty hand before the wardrobe', (await J('__mori.state().tool')) === null, String(await J('__mori.state().tool')));
+    const at = await J(`__mori.project(${cx}, __mori.ground(${cx}, ${cz}) + 0.08, ${cz})`);
+    ok('the cat wears the pink bow at first', JSON.stringify(await J('__mori.catWear()')) === '[["bow_pink","none"]]' && (await J('__mori.wearMeshes()')).bow === 1, JSON.stringify([await J('__mori.catWear()'), await J('__mori.wearMeshes()')]));
+    await click(...at); await wait(1200);
+    let wp = await J('__mori.wearPanel()');
+    ok('click on the cat opens its wardrobe beside it', wp.open && wp.cards === 13 && wp.rect[0] > at[0] - 400 && Math.abs(wp.rect[1] + wp.rect[3] / 2 - at[1]) < 200 && JSON.stringify(wp.on) === '["bow_pink","none"]', JSON.stringify(wp));
+    await evaluate(`document.querySelector('.wear-card[data-wear="straw"]').click()`); await wait(300);
+    const mid = await J('__mori.wearMeshes()');
+    ok('straw hat put on: it shows, the bow floats away', JSON.stringify(await J('__mori.catWear()')) === '[["straw","none"]]' && mid.straw === 1, JSON.stringify(mid));
+    await wait(2500);
+    const after = await J('__mori.wearMeshes()'), drop = await J('__mori.wearDrop()');
+    ok('the bow is gone, the hat has landed', after.bow === 0 && after.straw === 1 && drop.straw && drop.straw[0] === 0, JSON.stringify([after, drop]));
+    await evaluate(`document.querySelector('.wear-card[data-wear="bell"]').click()`); await wait(300);
+    const saved = (await list())[0];
+    ok('bell collar on, both saved with the cat', saved[5] && saved[5].hat === 'straw' && saved[5].neck === 'bell' && (await J('__mori.wearMeshes()')).bell === 1, JSON.stringify(saved));
+    ok('the window marks what it wears', JSON.stringify((await J('__mori.wearPanel()')).on) === '["straw","bell"]', JSON.stringify(await J('__mori.wearPanel()')));
+    // follows the cat while the view pans; a right drag does not close it
+    const r0 = (await J('__mori.wearPanel()')).rect;
+    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }))`); await wait(1500);
+    const w1 = await J('__mori.wearPanel()'), r1 = w1.rect, head = await J(`__mori.project(${cx}, __mori.ground(${cx}, ${cz}) + 0.11, ${cz})`);
+    ok('panning the view: the window stays beside the cat', w1.open && Math.abs(r1[0] - r0[0]) > 20 && Math.abs(w1.anchor[0] - head[0]) < 3, JSON.stringify([r0, r1, w1.anchor, head]));
+    ok('it never covers the cat\'s head', head[0] < r1[0] || head[0] > r1[0] + r1[2], JSON.stringify([r1, head]));
+    await mouse('mouseMoved', 60, 120); await wait(100);
+    await mouse('mousePressed', 60, 120, { button: 'right', buttons: 2, clickCount: 1 });
+    await mouse('mouseMoved', 120, 130, { buttons: 2 }); await wait(200);
+    await mouse('mouseReleased', 120, 130, { button: 'right', clickCount: 1 }); await wait(600);
+    ok('a right drag leaves it open', (await J('__mori.wearPanel()')).open);
+    const at2 = await J(`__mori.project(${cx}, __mori.ground(${cx}, ${cz}) + 0.08, ${cz})`);
+    await click(...at2); await wait(900);
+    ok('the same cat clicked again closes it', !(await J('__mori.wearPanel()')).open, JSON.stringify(await J('__mori.wearPanel()')));
+    await evaluate('__mori.undo(-1)'); await wait(400);
+    ok('undo takes the collar off (the cat stays where it sits)', JSON.stringify(await J('__mori.catWear()')) === '[["straw","none"]]' && (await list()).length === 1, JSON.stringify(await J('__mori.catWear()')));
+    await evaluate('__mori.undo(-1)'); await wait(2500);
+    ok('undo again: the pink bow is back', JSON.stringify(await J('__mori.catWear()')) === '[["bow_pink","none"]]' && (await J('__mori.wearMeshes()')).bow === 1 && (await J('__mori.wearMeshes()')).straw === 0, JSON.stringify(await J('__mori.wearMeshes()')));
   }
 
   // eraser takes it away
